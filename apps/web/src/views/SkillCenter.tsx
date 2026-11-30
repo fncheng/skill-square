@@ -14,7 +14,16 @@ import { useMarkdown } from '@/hooks/use-markdown';
 import { useToast } from '@/hooks/use-toast';
 import { useUnsavedChanges } from '@/hooks/use-unsaved-changes';
 import { useConfirmStore } from '@/stores/confirm';
-import type { Skill, SkillCandidate, SkillFile, SkillVersion, SkillTool, SkillVariant, SkillSummary, SkillVersionSummary } from '@/types/skill';
+import type {
+  Skill,
+  SkillCandidate,
+  SkillFile,
+  SkillVersion,
+  SkillTool,
+  SkillVariant,
+  SkillSummary,
+  SkillVersionSummary
+} from '@/types/skill';
 import { skillRequestId } from './skill-request-id';
 
 // getRandomValues 在 HTTP 局域网环境也可用，用于为一次保存生成 UUID。
@@ -25,7 +34,8 @@ function requestUuid() {
   const hex = Array.from(value, (byte) => byte.toString(16).padStart(2, '0')).join('');
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
-const toolLabel = (tool: SkillTool) => ({ codex: 'Codex', 'claude-code': 'Claude Code', unspecified: '未指定工具' })[tool];
+const toolLabel = (tool: SkillTool) =>
+  ({ codex: 'Codex', 'claude-code': 'Claude Code', unspecified: '未指定工具' })[tool];
 const tools: SkillTool[] = ['codex', 'claude-code', 'unspecified'];
 const starter = '---\nname: my-skill\ndescription: 描述这个 SKILL 的用途\n---\n\n# My Skill\n';
 const date = (value: string) => new Date(value).toLocaleString();
@@ -64,13 +74,18 @@ function UploadDialog({
   const savingRef = useRef(false);
   const [baseline, setBaseline] = useState(target?.versions[0]);
   const [toolKey, setToolKey] = useState<SkillTool>(
-    newVariant ? tools.find((tool) => !target?.variants.some((item) => item.toolKey === tool)) ?? 'unspecified' : 'unspecified'
+    newVariant
+      ? (tools.find((tool) => !target?.variants.some((item) => item.toolKey === tool)) ??
+          'unspecified')
+      : 'unspecified'
   );
   const [file, setFile] = useState<File>();
   const [candidate, setCandidate] = useState<SkillCandidate>();
   const [source, setSource] = useState(starter);
-  const [name, setName] = useState(newVariant ? '' : target?.versions[0].name ?? '');
-  const [description, setDescription] = useState(newVariant ? '' : target?.versions[0].description ?? '');
+  const [name, setName] = useState(newVariant ? '' : (target?.versions[0].name ?? ''));
+  const [description, setDescription] = useState(
+    newVariant ? '' : (target?.versions[0].description ?? '')
+  );
   const [duplicateAccepted, setDuplicateAccepted] = useState(false);
   const duplicate = !target && existing.some((item) => item.name.trim() === name.trim());
   const [note, setNote] = useState(target ? '' : '首次上传');
@@ -81,16 +96,29 @@ function UploadDialog({
   const [error, setError] = useState('');
   // 手动编辑以弹窗打开时的表单为基线，恢复原值后不再提示。
   const initialManualState = useRef(JSON.stringify([toolKey, source, name, description, note]));
-  const manualDirty = manual && JSON.stringify([toolKey, source, name, description, note]) !== initialManualState.current;
+  const manualDirty =
+    manual &&
+    JSON.stringify([toolKey, source, name, description, note]) !== initialManualState.current;
   const { markSaved } = useUnsavedChanges([toolKey, source, name, description, note], manual);
   const { confirm } = useConfirm();
   const confirmingClose = useRef(false);
   const requestClose = async () => {
     if (busy || confirmingClose.current) return;
-    if (!manualDirty) { close(); return; }
+    if (!manualDirty) {
+      close();
+      return;
+    }
     confirmingClose.current = true;
     try {
-      if (await confirm({ title: '放弃未保存的修改？', description: '关闭后，尚未保存的内容将丢失。', confirmText: '放弃修改', cancelText: '继续编辑' })) close();
+      if (
+        await confirm({
+          title: '放弃未保存的修改？',
+          description: '关闭后，尚未保存的内容将丢失。',
+          confirmText: '放弃修改',
+          cancelText: '继续编辑'
+        })
+      )
+        close();
     } finally {
       confirmingClose.current = false;
     }
@@ -127,13 +155,21 @@ function UploadDialog({
       if (current === epoch.current) setInspecting(false);
     }
   };
-  const targetTool = target?.variants.find((item) => item.id === activeVariantId)?.toolKey ?? 'unspecified';
+  const targetTool =
+    target?.variants.find((item) => item.id === activeVariantId)?.toolKey ?? 'unspecified';
   const replacing = !newVariant && baseline?.format === 'ZIP' && candidate?.format === 'MD';
   const submit = async () => {
-    if (savingRef.current || inspecting || (!manual && !candidate) || (target && !newVariant && !baseline)) return;
+    if (
+      savingRef.current ||
+      inspecting ||
+      (!manual && !candidate) ||
+      (target && !newVariant && !baseline)
+    )
+      return;
     setError('');
     if (!name.trim() || !note.trim()) return setError('请填写展示名称和变更说明。');
-    if (duplicate && !duplicateAccepted) return setError('已有同名 SKILL，请确认另建，或前往已有资源上传新版本。');
+    if (duplicate && !duplicateAccepted)
+      return setError('已有同名 SKILL，请确认另建，或前往已有资源上传新版本。');
     if (replacing && !accepted) return setError('请确认单文件替换目录包的影响。');
     savingRef.current = true;
     const saveEpoch = epoch.current;
@@ -169,15 +205,28 @@ function UploadDialog({
       );
       if (saveEpoch !== epoch.current) return;
       markSaved([toolKey, source, name, description, note]);
-      saved(version, target && !newVariant ? target.variants.find((item) => item.id === activeVariantId)?.toolKey ?? 'unspecified' : toolKey);
+      saved(
+        version,
+        target && !newVariant
+          ? (target.variants.find((item) => item.id === activeVariantId)?.toolKey ?? 'unspecified')
+          : toolKey
+      );
     } catch (err) {
       if (saveEpoch !== epoch.current) return;
-      if (axios.isAxiosError(err) && err.response?.status === 409 && target && !newVariant && activeVariantId) {
+      if (
+        axios.isAxiosError(err) &&
+        err.response?.status === 409 &&
+        target &&
+        !newVariant &&
+        activeVariantId
+      ) {
         try {
           const refreshed = await skillsApi.variant(target.id, activeVariantId);
           if (saveEpoch !== epoch.current) return;
           setBaseline(refreshed.versions[0]);
-          setError(`${errorMessage(err)} 当前基线已刷新为 v${refreshed.versions[0].number}，请检查后再次提交。`);
+          setError(
+            `${errorMessage(err)} 当前基线已刷新为 v${refreshed.versions[0].number}，请检查后再次提交。`
+          );
         } catch {
           if (saveEpoch !== epoch.current) return;
           setBaseline(undefined);
@@ -211,7 +260,13 @@ function UploadDialog({
             <X className="h-4 w-4" />
           </button>
           <h2 id="skill-dialog-title" className="text-lg font-semibold">
-            {newVariant ? '新增工具适配' : target ? '上传新版本' : manual ? '新增 SKILL' : '上传 SKILL'}
+            {newVariant
+              ? '新增工具适配'
+              : target
+                ? '上传新版本'
+                : manual
+                  ? '新增 SKILL'
+                  : '上传 SKILL'}
           </h2>
           <p className="mt-1 text-sm text-slate-500">
             {target
@@ -232,7 +287,8 @@ function UploadDialog({
                   options={tools.map((tool) => ({
                     value: tool,
                     label: toolLabel(tool),
-                    disabled: newVariant && Boolean(target?.variants.some((item) => item.toolKey === tool))
+                    disabled:
+                      newVariant && Boolean(target?.variants.some((item) => item.toolKey === tool))
                   }))}
                 />
               </label>
@@ -240,8 +296,14 @@ function UploadDialog({
             {!manual && (
               <label className="block rounded-lg border border-dashed border-slate-300 p-5 text-sm">
                 <span className="mb-2 block font-medium">选择 SKILL.md 或 ZIP 完整目录包</span>
-                <input type="file" accept=".md,.zip" onChange={(event) => void choose(event.target.files?.[0])} />
-                <span className="mt-2 block text-slate-500">上传不超过 10 MiB，解压不超过 50 MiB，最多 500 个文件。</span>
+                <input
+                  type="file"
+                  accept=".md,.zip"
+                  onChange={(event) => void choose(event.target.files?.[0])}
+                />
+                <span className="mt-2 block text-slate-500">
+                  上传不超过 10 MiB，解压不超过 50 MiB，最多 500 个文件。
+                </span>
               </label>
             )}
             {candidate && (
@@ -311,7 +373,11 @@ function UploadDialog({
                 )}
                 {replacing && (
                   <label className="flex gap-2 rounded-md bg-amber-50 p-3 text-sm text-amber-900">
-                    <input type="checkbox" checked={accepted} onChange={(event) => setAccepted(event.target.checked)} />
+                    <input
+                      type="checkbox"
+                      checked={accepted}
+                      onChange={(event) => setAccepted(event.target.checked)}
+                    />
                     单文件将替换目录包，新版本不再包含其他文件，历史版本仍保留。
                   </label>
                 )}
@@ -328,7 +394,12 @@ function UploadDialog({
           <Button variant="outline" disabled={busy} onClick={() => void requestClose()}>
             取消
           </Button>
-          <Button disabled={busy || (!manual && !candidate) || Boolean(target && !newVariant && !baseline)} onClick={() => void submit()}>
+          <Button
+            disabled={
+              busy || (!manual && !candidate) || Boolean(target && !newVariant && !baseline)
+            }
+            onClick={() => void submit()}
+          >
             {busy ? '处理中…' : '保存'}
           </Button>
         </footer>
@@ -362,14 +433,20 @@ function VersionSelect({
 
 /** 渲染正文时跳过开头的 frontmatter，源码视图仍显示完整文件。 */
 function SkillMarkdownPreview({ source, isEntry }: { source: string; isEntry: boolean }) {
-  const body = isEntry ? source.replace(/^\uFEFF?---[ \t]*\r?\n(?:[\s\S]*?\r?\n)?---[ \t]*(?:\r?\n|$)/, '') : source;
+  const body = isEntry
+    ? source.replace(/^\uFEFF?---[ \t]*\r?\n(?:[\s\S]*?\r?\n)?---[ \t]*(?:\r?\n|$)/, '')
+    : source;
   const { html, citationGroups } = useMarkdown(body);
 
   if (!body.trim()) return <div className="editor-preview-empty">暂无可预览的 Markdown 内容</div>;
 
   return (
     <div className="editor-preview-scroll">
-      <MarkdownContent html={html} citationGroups={citationGroups} className="editor-preview-content break-words" />
+      <MarkdownContent
+        html={html}
+        citationGroups={citationGroups}
+        className="editor-preview-content break-words"
+      />
     </div>
   );
 }
@@ -396,7 +473,12 @@ function DownloadChoice({
         <div className="space-y-3 p-5">
           <div className="flex items-center justify-between gap-3">
             <h2 className="font-semibold">选择工具适配</h2>
-            <Button variant="ghost" size="icon" aria-label="关闭" onClick={() => dialog.current?.close()}>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="关闭"
+              onClick={() => dialog.current?.close()}
+            >
               <X className="h-4 w-4" />
             </Button>
           </div>
@@ -410,7 +492,8 @@ function DownloadChoice({
                 dialog.current?.close();
               }}
             >
-              {toolLabel(variant.toolKey)} · v{variant.versions[0].number} · {variant.versions[0].format}
+              {toolLabel(variant.toolKey)} · v{variant.versions[0].number} ·{' '}
+              {variant.versions[0].format}
             </Button>
           ))}
         </div>
@@ -433,7 +516,9 @@ export function SkillCenter() {
   const [search, setSearch] = useState('');
   const [format, setFormat] = useState('ALL');
   const [toolFilter, setToolFilter] = useState('ALL');
-  const [dialog, setDialog] = useState<'upload' | 'manual' | 'variant' | 'variant-manual' | null>(null);
+  const [dialog, setDialog] = useState<'upload' | 'manual' | 'variant' | 'variant-manual' | null>(
+    null
+  );
   const [texts, setTexts] = useState<Record<string, string | null>>({});
   const [textErrors, setTextErrors] = useState<Record<string, boolean>>({});
   const pending = useRef(new Set<string>());
@@ -456,48 +541,51 @@ export function SkillCenter() {
   const [compareLoading, setCompareLoading] = useState(false);
   const [path, setPath] = useState('SKILL.md');
   const [previewMode, setPreviewMode] = useState<'text' | 'markdown'>('text');
-  const load = useCallback(async (options?: { openDialog?: 'upload' | 'variant' | 'variant-manual' }) => {
-    const run = ++generation.current;
-    setDialog(null);
-    setLoading(true);
-    setFailed(false);
-    compareGeneration.current++;
-    setCompareVariant(undefined);
-    setCompareLeft(undefined);
-    setCrossCompare(false);
-    setCompareLoading(false);
-    setTexts({});
-    setTextErrors({});
-    pending.current.clear();
-    try {
-      if (id) {
-        const result = await skillsApi.detail(id, activeVariantId);
-        if (run !== generation.current) return;
-        setSkill(result);
-        setSelected(result.versions[0].id);
-        setLeft(result.versions[1]?.id ?? result.versions[0].id);
-        setRight(result.versions[0].id);
-        setPath('SKILL.md');
-        // 详情刷新成功后再打开弹窗，避免用缓存的版本作为提交基线。
-        if (options?.openDialog) {
-          if (options.openDialog !== 'upload' && result.variants.length >= tools.length) {
-            toast({ title: '所有工具适配均已存在。', variant: 'destructive' });
-          } else {
-            setDialog(options.openDialog);
+  const load = useCallback(
+    async (options?: { openDialog?: 'upload' | 'variant' | 'variant-manual' }) => {
+      const run = ++generation.current;
+      setDialog(null);
+      setLoading(true);
+      setFailed(false);
+      compareGeneration.current++;
+      setCompareVariant(undefined);
+      setCompareLeft(undefined);
+      setCrossCompare(false);
+      setCompareLoading(false);
+      setTexts({});
+      setTextErrors({});
+      pending.current.clear();
+      try {
+        if (id) {
+          const result = await skillsApi.detail(id, activeVariantId);
+          if (run !== generation.current) return;
+          setSkill(result);
+          setSelected(result.versions[0].id);
+          setLeft(result.versions[1]?.id ?? result.versions[0].id);
+          setRight(result.versions[0].id);
+          setPath('SKILL.md');
+          // 详情刷新成功后再打开弹窗，避免用缓存的版本作为提交基线。
+          if (options?.openDialog) {
+            if (options.openDialog !== 'upload' && result.variants.length >= tools.length) {
+              toast({ title: '所有工具适配均已存在。', variant: 'destructive' });
+            } else {
+              setDialog(options.openDialog);
+            }
           }
+        } else {
+          const result = await skillsApi.list();
+          if (run !== generation.current) return;
+          setList(result);
+          setSkill(undefined);
         }
-      } else {
-        const result = await skillsApi.list();
-        if (run !== generation.current) return;
-        setList(result);
-        setSkill(undefined);
+      } catch {
+        if (run === generation.current) setFailed(true);
+      } finally {
+        if (run === generation.current) setLoading(false);
       }
-    } catch {
-      if (run === generation.current) setFailed(true);
-    } finally {
-      if (run === generation.current) setLoading(false);
-    }
-  }, [id, activeVariantId, toast]);
+    },
+    [id, activeVariantId, toast]
+  );
   useEffect(() => {
     void load();
     return () => {
@@ -524,16 +612,22 @@ export function SkillCenter() {
     }
   };
   const download = (item: SkillSummary, version: SkillVersion | SkillVersionSummary) => {
-    const tool = item.variants.find((entry) => entry.id === version.variantId)?.toolKey ?? 'unspecified';
+    const tool =
+      item.variants.find((entry) => entry.id === version.variantId)?.toolKey ?? 'unspecified';
     void skillsApi.download(item.id, version, item.name, tool).catch(() => undefined);
   };
   const filtered = list.filter((item) => {
     const searchable = [
       item.name,
       item.description,
-      ...item.variants.flatMap((entry) => [entry.versions[0]?.name ?? '', entry.versions[0]?.description ?? ''])
+      ...item.variants.flatMap((entry) => [
+        entry.versions[0]?.name ?? '',
+        entry.versions[0]?.description ?? ''
+      ])
     ];
-    const matchesSearch = searchable.some((value) => value.toLowerCase().includes(search.toLowerCase()));
+    const matchesSearch = searchable.some((value) =>
+      value.toLowerCase().includes(search.toLowerCase())
+    );
     const matchesVariant = item.variants.some(
       (entry) =>
         (toolFilter === 'ALL' || entry.toolKey === toolFilter) &&
@@ -542,10 +636,17 @@ export function SkillCenter() {
     return matchesSearch && matchesVariant;
   });
   const version = skill?.versions.find((item) => item.id === selected);
-  const old = (crossCompare ? compareLeft?.versions : skill?.versions)?.find((item) => item.id === left);
-  const current = (crossCompare ? compareVariant?.versions : skill?.versions)?.find((item) => item.id === right);
+  const old = (crossCompare ? compareLeft?.versions : skill?.versions)?.find(
+    (item) => item.id === left
+  );
+  const current = (crossCompare ? compareVariant?.versions : skill?.versions)?.find(
+    (item) => item.id === right
+  );
   const paths = Array.from(
-    new Set([...(old?.files ?? []).map((file) => file.path), ...(current?.files ?? []).map((file) => file.path)])
+    new Set([
+      ...(old?.files ?? []).map((file) => file.path),
+      ...(current?.files ?? []).map((file) => file.path)
+    ])
   ).sort();
   const comparePath = paths.includes(path) ? path : paths[0];
   const oldFile = old?.files.find((file) => file.path === comparePath);
@@ -564,7 +665,10 @@ export function SkillCenter() {
       tab === 'files'
         ? [chosenFile && { file: chosenFile, versionId: selected }]
         : tab === 'compare'
-          ? [oldFile && { file: oldFile, versionId: left }, newFile && { file: newFile, versionId: right }]
+          ? [
+              oldFile && { file: oldFile, versionId: left },
+              newFile && { file: newFile, versionId: right }
+            ]
           : [];
     for (const entry of needed) {
       if (
@@ -634,7 +738,8 @@ export function SkillCenter() {
         setRight(result.versions[0].id);
       }
     } catch (err) {
-      if (run === compareGeneration.current) toast({ title: errorMessage(err), variant: 'destructive' });
+      if (run === compareGeneration.current)
+        toast({ title: errorMessage(err), variant: 'destructive' });
     } finally {
       if (run === compareGeneration.current) setCompareLoading(false);
     }
@@ -653,7 +758,11 @@ export function SkillCenter() {
     if (other) void loadCompareVariant(other.id, 'initial');
   };
   return (
-    <div className={id && skill && version ? 'flex min-h-[calc(100dvh-128px)] flex-col gap-5' : 'space-y-5'}>
+    <div
+      className={
+        id && skill && version ? 'flex min-h-[calc(100dvh-128px)] flex-col gap-5' : 'space-y-5'
+      }
+    >
       {loading ? (
         <p className="text-sm text-slate-500">正在加载…</p>
       ) : failed ? (
@@ -695,7 +804,10 @@ export function SkillCenter() {
               className="w-40"
               value={toolFilter}
               onValueChange={setToolFilter}
-              options={[{ value: 'ALL', label: '全部工具' }, ...tools.map((tool) => ({ value: tool, label: toolLabel(tool) }))]}
+              options={[
+                { value: 'ALL', label: '全部工具' },
+                ...tools.map((tool) => ({ value: tool, label: toolLabel(tool) }))
+              ]}
             />
             <Select
               ariaLabel="筛选格式"
@@ -725,7 +837,10 @@ export function SkillCenter() {
                   return (
                     <tr key={item.id} className="border-t">
                       <td className="px-4 py-4">
-                        <Link className="font-medium text-indigo-700 hover:underline" to={`/skills/${item.id}`}>
+                        <Link
+                          className="font-medium text-indigo-700 hover:underline"
+                          to={`/skills/${item.id}`}
+                        >
                           {item.name}
                         </Link>
                         <p className="mt-1 max-w-md truncate text-slate-500">{item.description}</p>
@@ -738,7 +853,8 @@ export function SkillCenter() {
                               className="text-indigo-700 hover:underline"
                               to={`/skills/${item.id}?variant=${variant.id}`}
                             >
-                              {toolLabel(variant.toolKey)} · v{variant.versions[0].number} · {variant.versions[0].format}
+                              {toolLabel(variant.toolKey)} · v{variant.versions[0].number} ·{' '}
+                              {variant.versions[0].format}
                             </Link>
                           ))}
                         </div>
@@ -765,14 +881,19 @@ export function SkillCenter() {
             </table>
             {!filtered.length && (
               <div className="p-12 text-center text-sm text-slate-500">
-                {list.length ? '没有匹配的 SKILL，请调整筛选条件。' : '还没有 SKILL，上传文件或手动新增。'}
+                {list.length
+                  ? '没有匹配的 SKILL，请调整筛选条件。'
+                  : '还没有 SKILL，上传文件或手动新增。'}
               </div>
             )}
           </div>
         </>
       ) : skill && version ? (
         <>
-          <Link to="/skills" className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-indigo-700">
+          <Link
+            to="/skills"
+            className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-indigo-700"
+          >
             <ArrowLeft className="h-4 w-4" />
             返回 SKILL 列表
           </Link>
@@ -781,8 +902,8 @@ export function SkillCenter() {
               <h1 className="text-2xl font-semibold">{skill.name}</h1>
               <p className="mt-1 text-sm text-slate-500">{skill.description}</p>
               <p className="mt-2 text-xs text-slate-500">
-                {version.format === 'MD' ? '单文件' : '完整目录包'} · v{version.number} · {date(version.createdAt)} ·
-                仅管理员可见
+                {version.format === 'MD' ? '单文件' : '完整目录包'} · v{version.number} ·{' '}
+                {date(version.createdAt)} · 仅管理员可见
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -808,9 +929,13 @@ export function SkillCenter() {
           <div className="flex flex-wrap gap-2">
             <Select
               ariaLabel="当前工具适配"
+              className="w-40 max-w-full shrink-0"
               value={version.variantId}
               onValueChange={(value) => setParams({ variant: value })}
-              options={skill.variants.map((entry) => ({ value: entry.id, label: toolLabel(entry.toolKey) }))}
+              options={skill.variants.map((entry) => ({
+                value: entry.id,
+                label: toolLabel(entry.toolKey)
+              }))}
             />
             <Button
               variant="outline"
@@ -826,15 +951,21 @@ export function SkillCenter() {
             >
               手动新增适配
             </Button>
-            {skill.variants.find((entry) => entry.id === version.variantId)?.toolKey === 'unspecified' &&
+            {skill.variants.find((entry) => entry.id === version.variantId)?.toolKey ===
+              'unspecified' &&
               tools
-                .filter((tool) => tool !== 'unspecified' && !skill.variants.some((entry) => entry.toolKey === tool))
+                .filter(
+                  (tool) =>
+                    tool !== 'unspecified' &&
+                    !skill.variants.some((entry) => entry.toolKey === tool)
+                )
                 .map((tool) => (
                   <Button
                     key={tool}
                     variant="outline"
                     onClick={() =>
-                      void skillsApi.classify(skill.id, version.variantId, tool)
+                      void skillsApi
+                        .classify(skill.id, version.variantId, tool)
                         .then(() => load())
                         .catch((err) => toast({ title: errorMessage(err), variant: 'destructive' }))
                     }
@@ -901,7 +1032,11 @@ export function SkillCenter() {
                     <strong className="break-all">{chosenFile?.path}</strong>
                     <div className="flex flex-wrap items-center gap-2">
                       {isMarkdownFile && typeof chosenFileText === 'string' && (
-                        <div role="group" aria-label="文件预览模式" className="flex gap-1 rounded-md bg-slate-50 p-1">
+                        <div
+                          role="group"
+                          aria-label="文件预览模式"
+                          className="flex gap-1 rounded-md bg-slate-50 p-1"
+                        >
                           {(['text', 'markdown'] as const).map((mode) => (
                             <Button
                               key={mode}
@@ -916,7 +1051,9 @@ export function SkillCenter() {
                           ))}
                         </div>
                       )}
-                      <span className="text-slate-500">{chosenFile && bytes(chosenFile.size)} · 只读</span>
+                      <span className="text-slate-500">
+                        {chosenFile && bytes(chosenFile.size)} · 只读
+                      </span>
                     </div>
                   </div>
                   {loadError(chosenFile) ? (
@@ -945,7 +1082,9 @@ export function SkillCenter() {
                       )}
                     </div>
                   ) : (
-                    <p className="p-8 text-sm text-slate-500">二进制或超过 1 MiB 的文件无法在线预览，请下载完整包。</p>
+                    <p className="p-8 text-sm text-slate-500">
+                      二进制或超过 1 MiB 的文件无法在线预览，请下载完整包。
+                    </p>
                   )}
                 </div>
               </div>
@@ -1048,6 +1187,7 @@ export function SkillCenter() {
               <div className="flex flex-wrap items-center gap-3">
                 <Select
                   ariaLabel="对比范围"
+                  className="w-40 max-w-full shrink-0"
                   value={crossCompare ? 'cross' : 'history'}
                   onValueChange={changeCompareScope}
                   options={[
@@ -1068,7 +1208,7 @@ export function SkillCenter() {
                   />
                 )}
                 <VersionSelect
-                  versions={crossCompare ? compareLeft?.versions ?? [] : skill.versions}
+                  versions={crossCompare ? (compareLeft?.versions ?? []) : skill.versions}
                   value={left}
                   change={setLeft}
                 />
@@ -1102,12 +1242,14 @@ export function SkillCenter() {
                   />
                 )}
                 <VersionSelect
-                  versions={crossCompare ? compareVariant?.versions ?? [] : skill.versions}
+                  versions={crossCompare ? (compareVariant?.versions ?? []) : skill.versions}
                   value={right}
                   change={setRight}
                 />
               </div>
-              {compareLoading ? <p className="text-sm text-slate-500">正在加载比较目标…</p> : left === right ? (
+              {compareLoading ? (
+                <p className="text-sm text-slate-500">正在加载比较目标…</p>
+              ) : left === right ? (
                 <div className="rounded-lg border bg-white p-12 text-center text-sm text-slate-500">
                   所选版本相同，请选择不同版本。
                 </div>
@@ -1125,9 +1267,7 @@ export function SkillCenter() {
                           onClick={() => setPath(p)}
                           className={`flex w-full gap-2 rounded px-3 py-2 text-left text-sm ${comparePath === p ? 'bg-indigo-100' : 'hover:bg-slate-100'}`}
                         >
-                          <span className="shrink-0 text-slate-500">
-                            {state}
-                          </span>
+                          <span className="shrink-0 text-slate-500">{state}</span>
                           <span className="break-all">{p}</span>
                         </button>
                       );
@@ -1144,9 +1284,11 @@ export function SkillCenter() {
                           重试
                         </Button>
                       </div>
-                    ) : (oldFile && fileText(oldFile) === undefined) || (newFile && fileText(newFile) === undefined) ? (
+                    ) : (oldFile && fileText(oldFile) === undefined) ||
+                      (newFile && fileText(newFile) === undefined) ? (
                       <p className="p-8 text-sm text-slate-500">正在加载文件…</p>
-                    ) : (oldFile && fileText(oldFile) === null) || (newFile && fileText(newFile) === null) ? (
+                    ) : (oldFile && fileText(oldFile) === null) ||
+                      (newFile && fileText(newFile) === null) ? (
                       <div className="space-y-2 p-8 text-sm text-slate-500">
                         <p>二进制或过大文件无法在线对比，请下载对应版本。</p>
                         <p>
@@ -1194,8 +1336,14 @@ export function SkillCenter() {
           saved={(v, savedTool) => {
             setDialog(null);
             toast({ title: `已保存 ${toolLabel(savedTool)} v${v.number}`, variant: 'success' });
-            if (id) { if (activeVariantId === v.variantId || (!activeVariantId && v.variantId === skill?.versions[0]?.variantId)) void load(); else setParams({ variant: v.variantId }); }
-            else navigate(`/skills/${v.skillId}?variant=${v.variantId}`);
+            if (id) {
+              if (
+                activeVariantId === v.variantId ||
+                (!activeVariantId && v.variantId === skill?.versions[0]?.variantId)
+              )
+                void load();
+              else setParams({ variant: v.variantId });
+            } else navigate(`/skills/${v.skillId}?variant=${v.variantId}`);
           }}
         />
       )}
