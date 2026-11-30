@@ -1,9 +1,10 @@
 import { fileURLToPath, URL } from 'node:url';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
+import { reactClickToComponent } from 'vite-plugin-react-click-to-component';
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), reactClickToComponent()],
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url))

@@ -60,6 +60,10 @@ pnpm dev:web
 
 本地开发时，前端默认访问 `VITE_API_BASE_URL=http://localhost:3000/api`。
 
+前端开发环境支持按住 Option（Windows 和 Linux 为 Alt）并右键单击页面元素，选择对应组件后在编辑器中打开源码。
+
+安装依赖后，Git 提交前会自动使用 Prettier 格式化暂存的 JavaScript、TypeScript 和样式文件。格式化失败时提交会中止，修复后可重新提交。
+
 ## 核心功能
 
 - Prompt 创建、编辑、删除、详情查看与复制
