@@ -1,9 +1,7 @@
-import { useState, type FormEvent } from 'react';
-import { isAxiosError } from 'axios';
-import { KeyRound, LogIn, ShieldCheck } from 'lucide-react';
+import { ShieldCheck } from 'lucide-react';
+import { AdminLoginForm } from '@/components/auth/AdminLoginForm';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { useAuthStore } from '@/stores/auth';
 
 function resolveReturnTarget(value: string | null) {
@@ -17,13 +15,7 @@ export function Login() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const status = useAuthStore((state) => state.status);
-  const login = useAuthStore((state) => state.login);
   const returnTo = resolveReturnTarget(searchParams.get('returnTo'));
-  const [username, setUsername] = useState('admin');
-  const [password, setPassword] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState('');
-
   if (status === 'loading') {
     return <div className="loading-panel">正在确认登录状态...</div>;
   }
@@ -32,25 +24,13 @@ export function Login() {
     return <Navigate to={returnTo} replace />;
   }
 
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setError('');
-    setSubmitting(true);
-    try {
-      await login({ username: username.trim(), password });
-      navigate(returnTo, { replace: true });
-    } catch (requestError) {
-      setError(
-        isAxiosError(requestError)
-          ? requestError.response?.data?.message || '登录失败，请稍后重试'
-          : requestError instanceof Error
-            ? requestError.message
-            : '登录失败，请稍后重试'
-      );
-    } finally {
-      setSubmitting(false);
-    }
-  };
+  if (status === 'error')
+    return (
+      <div className="loading-panel">
+        无法确认登录状态。
+        <Button onClick={() => void useAuthStore.getState().hydrate(true)}>重试</Button>
+      </div>
+    );
 
   return (
     <main className="mx-auto grid min-h-screen w-full max-w-md place-items-center px-6 py-10">
@@ -67,46 +47,7 @@ export function Login() {
           </div>
         </div>
 
-        <form className="grid gap-4" onSubmit={handleSubmit}>
-          <label className="grid gap-1.5">
-            <span className="text-sm font-bold text-slate-700">用户名</span>
-            <Input
-              value={username}
-              autoComplete="username"
-              maxLength={80}
-              disabled={submitting}
-              onChange={(event) => setUsername(event.target.value)}
-            />
-          </label>
-
-          <label className="grid gap-1.5">
-            <span className="text-sm font-bold text-slate-700">密码</span>
-            <div className="relative">
-              <KeyRound className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-              <Input
-                value={password}
-                type="password"
-                autoComplete="current-password"
-                maxLength={128}
-                className="pl-9"
-                disabled={submitting}
-                autoFocus
-                onChange={(event) => setPassword(event.target.value)}
-              />
-            </div>
-          </label>
-
-          {error ? (
-            <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm font-medium text-red-700" role="alert">
-              {error}
-            </div>
-          ) : null}
-
-          <Button type="submit" size="lg" disabled={submitting || !username.trim() || !password}>
-            <LogIn className="h-4 w-4" />
-            {submitting ? '正在登录...' : '登录'}
-          </Button>
-        </form>
+        <AdminLoginForm onSuccess={() => navigate(returnTo, { replace: true })} />
       </div>
     </main>
   );

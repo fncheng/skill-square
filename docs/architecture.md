@@ -56,7 +56,9 @@ Prompt Skill Manager 用于管理 AI Prompt、Agent Workflow、Skill、Cursor Ru
 - 前端只调用 `/api` 下的 RESTful 接口，不直接依赖 Prisma 字段结构。
 - 后端统一返回扁平化后的 Prompt 响应，`tags` 字段直接返回 Tag 数组，避免暴露中间表结构。
 - 访客可以调用公开资源的 `GET`、`HEAD`、`OPTIONS`；业务写操作默认要求有效 Admin Cookie。模型回答以及 `MODEL_RESPONSE` 批注查询是私有读取资源，全部请求要求管理员 Cookie，并且不纳入公开标签发现。
-- 管理员会话保存在 `HttpOnly`、`SameSite=Strict` Cookie 中，前端仅通过 session 接口恢复三态认证状态。
+- 管理员会话保存在 `HttpOnly`、`SameSite=Strict` Cookie 中，前端通过 session 接口维护 `loading / guest / admin / expired / error` 状态，区分会话过期和查询连接失败。后台复核不替换编辑器为加载界面，认证代次防止旧请求覆盖新会话。
+- 笔记、解决方案共用 `KnowledgeEditor` 与 `useEditorDraft`，未保存输入按资源和记录存入当前标签页的 `sessionStorage`；`editor-session` 注册表负责在认证切换前同步写入。过期时仅保留已挂载的当前编辑器，原生模态登录窗口锁定后台；首次访客及其他管理路由仍由 `RequireAdmin` 拦截。恢复登录不会自动重放保存。
+- 本地草稿保留 24 小时，保存成功、明确放弃或主动退出后清理；不持久化认证凭据，不提供跨设备恢复或服务端乐观锁。详见[登录过期编辑内容保护方案](./plans/2026-12-20-01-登录过期编辑内容保护-方案.md)。
 - 唯一管理员用户名固定为 `admin`，密码哈希和 JWT secret 来自运行环境，不建立用户或 Session 数据表。
 - Swagger 地址为 `/api/docs`。
 

@@ -23,13 +23,23 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Toaster } from '@/components/ui/toaster';
 import { cn } from '@/lib/utils';
 import { useAuthStore } from '@/stores/auth';
+import { pushToast } from '@/stores/toast';
 import { GlobalSearch } from './GlobalSearch';
 import { MarkdownImagePolicyProvider } from '../markdown/MarkdownImagePolicyProvider';
 
 type IconComponent = ComponentType<LucideProps>;
 
 interface PrimaryNavItem {
-  key: 'prompts' | 'skills' | 'favorites' | 'solutions' | 'notes' | 'miscellanies' | 'tagCloud' | 'uiPrototypes' | 'modelResponses';
+  key:
+    | 'prompts'
+    | 'skills'
+    | 'favorites'
+    | 'solutions'
+    | 'notes'
+    | 'miscellanies'
+    | 'tagCloud'
+    | 'uiPrototypes'
+    | 'modelResponses';
   label: string;
   to: string;
   icon: IconComponent;
@@ -120,7 +130,17 @@ export function AppLayout() {
                 <CircleUserRound className="h-4 w-4" />
                 Admin
               </span>
-              <Button variant="ghost" size="icon" title="退出登录" aria-label="退出登录" onClick={() => void logout()}>
+              <Button
+                variant="ghost"
+                size="icon"
+                title="退出登录"
+                aria-label="退出登录"
+                onClick={() =>
+                  void logout().catch(() =>
+                    pushToast({ title: '退出登录失败，请重试', variant: 'destructive' })
+                  )
+                }
+              >
                 <LogOut className="h-4 w-4" />
               </Button>
             </div>
@@ -135,19 +155,21 @@ export function AppLayout() {
 
       <aside className="app-sidebar">
         <nav className="nav-section">
-          {primaryNav.filter((item) => !['modelResponses', 'skills'].includes(item.key) || isAdmin).map((item) => {
-            const Icon = item.icon;
-            return (
-              <Link
-                key={item.key}
-                className={cn('nav-link', isPrimaryActive(item) && 'active')}
-                to={item.to}
-              >
-                <Icon className="h-4 w-4" />
-                <span>{item.label}</span>
-              </Link>
-            );
-          })}
+          {primaryNav
+            .filter((item) => !['modelResponses', 'skills'].includes(item.key) || isAdmin)
+            .map((item) => {
+              const Icon = item.icon;
+              return (
+                <Link
+                  key={item.key}
+                  className={cn('nav-link', isPrimaryActive(item) && 'active')}
+                  to={item.to}
+                >
+                  <Icon className="h-4 w-4" />
+                  <span>{item.label}</span>
+                </Link>
+              );
+            })}
         </nav>
 
         {isAdmin ? (
