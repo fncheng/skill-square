@@ -96,7 +96,7 @@ export function SolutionList({ favoriteView = false }: { favoriteView?: boolean 
             />
             <Button variant="outline" disabled={importing} onClick={openFilePicker}>
               <Upload className="h-4 w-4" />
-              {importing ? '正在导入...' : '导入'}
+              {importing ? '正在导入 JSON...' : '导入 JSON'}
             </Button>
             <Button onClick={() => navigate('/solutions/new')}>
               <Plus className="h-4 w-4" />
@@ -168,13 +168,28 @@ export function SolutionList({ favoriteView = false }: { favoriteView?: boolean 
                 <Lightbulb className="h-4 w-4" />
               </span>
               <h2 className="solution-card-title">{item.title}</h2>
-              {isAdmin ? <FavoriteButton resource="solutions" id={item.id} isFavorite={item.isFavorite} onChange={(isFavorite) => setSolutions((current) => current.map((entry) => entry.id === item.id ? { ...entry, isFavorite } : entry))} /> : null}
+              {isAdmin ? (
+                <FavoriteButton
+                  resource="solutions"
+                  id={item.id}
+                  isFavorite={item.isFavorite}
+                  onChange={(isFavorite) =>
+                    setSolutions((current) =>
+                      current.map((entry) =>
+                        entry.id === item.id ? { ...entry, isFavorite } : entry
+                      )
+                    )
+                  }
+                />
+              ) : null}
             </header>
 
             <p className="solution-card-desc">{item.summary || '暂无摘要'}</p>
 
             <div className="solution-card-tags">
-              {item.category ? <span className="prompt-card-tag category">{item.category}</span> : null}
+              {item.category ? (
+                <span className="prompt-card-tag category">{item.category}</span>
+              ) : null}
               {item.tags.map((tag) => (
                 <span key={tag} className="prompt-card-tag muted">
                   {tag}
@@ -187,30 +202,32 @@ export function SolutionList({ favoriteView = false }: { favoriteView?: boolean 
                 <Clock className="h-3.5 w-3.5" />
                 {formatShortDate(item.updatedAt)}
               </span>
-              {isAdmin ? <div className="solution-card-actions" aria-label="解决方案操作">
-                <button
-                  type="button"
-                  title="编辑"
-                  className="card-icon-button"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    navigate(`/solutions/${item.id}/edit`);
-                  }}
-                >
-                  <Pencil className="h-4 w-4" />
-                </button>
-                <button
-                  type="button"
-                  title="删除"
-                  className="card-icon-button"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    void handleDelete(item);
-                  }}
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
-              </div> : null}
+              {isAdmin ? (
+                <div className="solution-card-actions" aria-label="解决方案操作">
+                  <button
+                    type="button"
+                    title="编辑"
+                    className="card-icon-button"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      navigate(`/solutions/${item.id}/edit`);
+                    }}
+                  >
+                    <Pencil className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    title="删除"
+                    className="card-icon-button"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      void handleDelete(item);
+                    }}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+              ) : null}
             </footer>
           </article>
         ))}

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Copy, Download, MessageSquareText, Pencil, Trash2 } from 'lucide-react';
+import { Copy, MessageSquareText, Pencil, Trash2 } from 'lucide-react';
 import { PageHead } from '@/components/layout/PageHead';
 import {
   MarkdownAnnotationSurface,
@@ -8,6 +8,7 @@ import {
 } from '@/components/markdown/MarkdownAnnotationSurface';
 import { ContentTagLink } from '@/components/content/ContentTagLink';
 import { Button } from '@/components/ui/button';
+import { MarkdownExportMenu } from '@/components/markdown/MarkdownExportMenu';
 import { useConfirm } from '@/hooks/use-confirm';
 import { useToast } from '@/hooks/use-toast';
 import { useMarkdown } from '@/hooks/use-markdown';
@@ -120,10 +121,12 @@ export function NoteDetail() {
         actions={
           note ? (
             <>
-              <Button variant="outline" disabled={exporting} onClick={() => void exportFile()}>
-                <Download className="h-4 w-4" />
-                {exporting ? '正在导出...' : '导出'}
-              </Button>
+              <MarkdownExportMenu
+                content={note.content}
+                title={note.title}
+                exportingJson={exporting}
+                onExportJson={exportFile}
+              />
               <Button variant="outline" onClick={copyContent}>
                 <Copy className="h-4 w-4" />
                 复制 Markdown

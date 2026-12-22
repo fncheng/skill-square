@@ -11,14 +11,32 @@ import {
   type ReactNode
 } from 'react';
 import { editor as MonacoEditorApi, type editor as MonacoEditorNamespace } from 'monaco-editor';
-import { ArrowDownUp, Eye, ListTree, Minimize2, PanelRightOpen, PencilLine, X } from 'lucide-react';
+import {
+  ArrowDownUp,
+  Download,
+  Eye,
+  ListTree,
+  Minimize2,
+  PanelRightOpen,
+  PencilLine,
+  Upload,
+  X
+} from 'lucide-react';
 import { MarkdownContent } from '@/components/markdown/MarkdownContent';
 import { MarkdownEditorToc } from '@/components/markdown/MarkdownEditorToc';
 import { PromptMonacoEditor } from '@/components/prompt/PromptMonacoEditor';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { useConfirm } from '@/hooks/use-confirm';
+import { useToast } from '@/hooks/use-toast';
+import { useConfirmStore } from '@/stores/confirm';
+import { MARKDOWN_FILE_ACCEPT } from '@/types/markdown-transfer';
+import { downloadMarkdownFile, readMarkdownFile } from '@/utils/markdown-transfer';
 import { useMarkdown, type MarkdownHeading, type MarkdownSourceBlock } from '@/hooks/use-markdown';
-import type { MarkdownEditorPendingTocNavigation, MarkdownEditorTocEntry } from '@/types/markdown-editor';
+import type {
+  MarkdownEditorPendingTocNavigation,
+  MarkdownEditorTocEntry
+} from '@/types/markdown-editor';
 
 interface MarkdownEditorPanelProps {
   /** 正文区标题。 */
@@ -36,12 +54,24 @@ interface MarkdownEditorPanelProps {
   /** 复用页面原有保存校验和请求逻辑。 */
   onSave?: () => void;
   saving?: boolean;
+  /** 仅由三类知识内容宿主显式启用；资源与恢复状态变化会使待处理导入失效。 */
+  fileOperations?: {
+    resourceKey: string;
+    /** 原始标题，空标题交由下载工具生成默认文件名。 */
+    documentTitle: string;
+    disabled?: boolean;
+    onImportingChange: (importing: boolean) => void;
+  };
 }
 
 interface MarkdownPreviewProps {
   source: string;
   onScrollContainerChange: (element: HTMLDivElement | null) => void;
-  onBlocksRendered: (source: string, headings: MarkdownHeading[], sourceBlocks: MarkdownSourceBlock[]) => void;
+  onBlocksRendered: (
+    source: string,
+    headings: MarkdownHeading[],
+    sourceBlocks: MarkdownSourceBlock[]
+  ) => void;
 }
 
 type ScrollSyncSide = 'source' | 'preview';
@@ -84,8 +114,14 @@ const SCROLL_ANCHOR_VIEWPORT_RATIO = 0.25;
 const SCROLL_WRITE_TOLERANCE = 2;
 
 /** 预览保持与详情页一致的 Markdown 解析和引用呈现链路。 */
-function MarkdownPreview({ source, onScrollContainerChange, onBlocksRendered }: MarkdownPreviewProps) {
-  const { html, citationGroups, headings, sourceBlocks } = useMarkdown(source, { includeSourceBlocks: true });
+function MarkdownPreview({
+  source,
+  onScrollContainerChange,
+  onBlocksRendered
+}: MarkdownPreviewProps) {
+  const { html, citationGroups, headings, sourceBlocks } = useMarkdown(source, {
+    includeSourceBlocks: true
+  });
 
   useLayoutEffect(() => {
     onBlocksRendered(source, headings, sourceBlocks);
@@ -97,7 +133,11 @@ function MarkdownPreview({ source, onScrollContainerChange, onBlocksRendered }: 
 
   return (
     <div ref={onScrollContainerChange} className="editor-preview-scroll">
-      <MarkdownContent html={html} citationGroups={citationGroups} className="editor-preview-content" />
+      <MarkdownContent
+        html={html}
+        citationGroups={citationGroups}
+        className="editor-preview-content"
+      />
     </div>
   );
 }
@@ -156,7 +196,10 @@ function mapBlockPosition(
 }
 
 /** 按原始源码行定位块，并排除空行和解析前被过滤的引用定义行。 */
-function findSourceBlockAtLine(blocks: PreviewBlockCache[], lineNumber: number): PreviewBlockCache | null {
+function findSourceBlockAtLine(
+  blocks: PreviewBlockCache[],
+  lineNumber: number
+): PreviewBlockCache | null {
   let left = 0;
   let right = blocks.length - 1;
 
@@ -171,7 +214,8 @@ function findSourceBlockAtLine(blocks: PreviewBlockCache[], lineNumber: number):
       if (block.sourceBlock.kind === 'other') {
         return block;
       }
-      return !block.sourceBlock.renderedSourceLines || block.sourceBlock.renderedSourceLines.has(lineNumber)
+      return !block.sourceBlock.renderedSourceLines ||
+        block.sourceBlock.renderedSourceLines.has(lineNumber)
         ? block
         : null;
     }
@@ -202,19 +246,24 @@ function createTocEntries(
     if (!block) {
       return [];
     }
-    return [{
-      blockId: block.blockId,
-      headingId: heading.id,
-      level: heading.level,
-      text: heading.text,
-      startLine: block.startLine,
-      source
-    }];
+    return [
+      {
+        blockId: block.blockId,
+        headingId: heading.id,
+        level: heading.level,
+        text: heading.text,
+        startLine: block.startLine,
+        source
+      }
+    ];
   });
 }
 
 /** 返回给定源码行所属的最后一个标题，供光标与滚动位置更新目录状态。 */
-function findTocEntryAtLine(entries: MarkdownEditorTocEntry[], lineNumber: number): MarkdownEditorTocEntry | null {
+function findTocEntryAtLine(
+  entries: MarkdownEditorTocEntry[],
+  lineNumber: number
+): MarkdownEditorTocEntry | null {
   let activeEntry: MarkdownEditorTocEntry | null = null;
   for (const entry of entries) {
     if (entry.startLine > lineNumber) {
@@ -258,12 +307,27 @@ export function MarkdownEditorPanel({
   onFullscreenChange,
   fullscreenTitle,
   onSave,
-  saving = false
+  saving = false,
+  fileOperations
 }: MarkdownEditorPanelProps) {
+  const { confirm } = useConfirm();
+  const { toast } = useToast();
+  const [importing, setImporting] = useState(false);
+  const fileOperationsEnabled = Boolean(fileOperations);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const importButtonRef = useRef<HTMLButtonElement>(null);
+  // 同步锁阻止 React 提交前的重复操作；令牌隔离异步读取和旧资源。
+  const importOperationRef = useRef<{ cancelConfirmation?: () => void } | null>(null);
+  const transferEpochRef = useRef(0);
+  const pickerEpochRef = useRef<number | null>(null);
+  const transferContextRef = useRef({ value, fileOperations, saving });
+  transferContextRef.current = { value, fileOperations, saving };
   const [previewing, setPreviewing] = useState(false);
   const [metadataOpen, setMetadataOpen] = useState(false);
   const [tocOpen, setTocOpen] = useState(false);
-  const [wideTocLayout, setWideTocLayout] = useState(() => window.matchMedia(WIDE_TOC_MEDIA_QUERY).matches);
+  const [wideTocLayout, setWideTocLayout] = useState(
+    () => window.matchMedia(WIDE_TOC_MEDIA_QUERY).matches
+  );
   const [tocEntries, setTocEntries] = useState<MarkdownEditorTocEntry[]>([]);
   const [tocSource, setTocSource] = useState('');
   const [activeTocBlockId, setActiveTocBlockId] = useState<string | null>(null);
@@ -272,7 +336,9 @@ export function MarkdownEditorPanel({
   const [monacoEditor, setMonacoEditor] = useState<MonacoEditor | null>(null);
   const [previewElement, setPreviewElement] = useState<HTMLDivElement | null>(null);
   const [previewRenderVersion, setPreviewRenderVersion] = useState(0);
-  const [finePointer, setFinePointer] = useState(() => window.matchMedia('(pointer: fine)').matches);
+  const [finePointer, setFinePointer] = useState(
+    () => window.matchMedia('(pointer: fine)').matches
+  );
   const workspaceRef = useRef<HTMLDivElement>(null);
   const editorSurfaceRef = useRef<HTMLDivElement>(null);
   const sourcePaneRef = useRef<HTMLDivElement>(null);
@@ -305,12 +371,18 @@ export function MarkdownEditorPanel({
     source: null,
     preview: null
   });
-  const tocProgrammaticScrollUntilRef = useRef<Record<ScrollSyncSide, number>>({ source: 0, preview: 0 });
+  const tocProgrammaticScrollUntilRef = useRef<Record<ScrollSyncSide, number>>({
+    source: 0,
+    preview: 0
+  });
   const tocProgrammaticCursorLineRef = useRef<number | null>(null);
-  const [desktopSplit, setDesktopSplit] = useState(() => window.matchMedia(DESKTOP_SPLIT_MEDIA_QUERY).matches);
+  const [desktopSplit, setDesktopSplit] = useState(
+    () => window.matchMedia(DESKTOP_SPLIT_MEDIA_QUERY).matches
+  );
   const previewVisible = fullscreen || previewing;
   const previewMatchesSource = deferredValue === value && previewSourceRef.current === value;
-  const scrollSyncActive = fullscreen && desktopSplit && scrollSyncEnabled && previewVisible && previewMatchesSource;
+  const scrollSyncActive =
+    fullscreen && desktopSplit && scrollSyncEnabled && previewVisible && previewMatchesSource;
   const previewHoverActive = scrollSyncActive && finePointer;
   // rAF 闭包可能晚于 React 状态提交执行，因此每次渲染都同步写入当前有效性。
   scrollSyncActiveRef.current = scrollSyncActive;
@@ -318,8 +390,170 @@ export function MarkdownEditorPanel({
   const workspaceTitle = fullscreenTitle?.trim() || '未命名 Markdown 文档';
   const tocModal = fullscreen && tocOpen && !wideTocLayout;
   const metadataInactive = fullscreen && (!metadataOpen || tocModal);
-  const tocUpdating = tocSource !== value || previewSourceRef.current !== value || deferredValue !== value;
+  const tocUpdating =
+    tocSource !== value || previewSourceRef.current !== value || deferredValue !== value;
   tocEntriesRef.current = tocEntries;
+
+  useLayoutEffect(() => {
+    transferEpochRef.current += 1;
+    // 草稿恢复、外部正文回填或宿主切换都不能接收此前的文件读取结果。
+    if (importOperationRef.current) {
+      importOperationRef.current.cancelConfirmation?.();
+      importOperationRef.current = null;
+      setImporting(false);
+      transferContextRef.current.fileOperations?.onImportingChange(false);
+    }
+  }, [value, fileOperations?.resourceKey, fileOperations?.disabled, saving]);
+
+  useLayoutEffect(
+    () => () => {
+      importOperationRef.current?.cancelConfirmation?.();
+      importOperationRef.current = null;
+      transferContextRef.current.fileOperations?.onImportingChange(false);
+    },
+    []
+  );
+
+  useEffect(() => {
+    const input = fileInputRef.current;
+    const restoreFocus = () => importButtonRef.current?.focus();
+    input?.addEventListener('cancel', restoreFocus);
+    return () => input?.removeEventListener('cancel', restoreFocus);
+  }, [fileOperationsEnabled]);
+
+  /** 使用 Monaco 模型编辑事务替换全文，将整次导入隔离为一个撤销步骤。 */
+  const importMarkdown = async (file: File) => {
+    if (
+      !fileOperations ||
+      saving ||
+      fileOperations.disabled ||
+      importOperationRef.current ||
+      !monacoEditor
+    )
+      return;
+    const operation: { cancelConfirmation?: () => void } = {};
+    const original = value;
+    const resourceKey = fileOperations.resourceKey;
+    const model = monacoEditor.getModel();
+    if (!model) return;
+    importOperationRef.current = operation;
+    setImporting(true);
+    fileOperations.onImportingChange(true);
+    const stillCurrent = () => {
+      const current = transferContextRef.current;
+      return (
+        importOperationRef.current === operation &&
+        current.value === original &&
+        current.fileOperations?.resourceKey === resourceKey &&
+        !current.fileOperations.disabled &&
+        !current.saving &&
+        monacoEditor.getModel() === model &&
+        !model.isDisposed()
+      );
+    };
+    let imported = false;
+    try {
+      const content = await readMarkdownFile(file);
+      if (!stillCurrent()) return;
+      if (content === original) {
+        toast({ title: '文件内容与当前正文相同' });
+        return;
+      }
+      if (original.trim()) {
+        const confirmation = confirm({
+          title: '替换 Markdown 正文',
+          description: `将使用「${file.name}」替换当前正文，当前未保存的正文修改也将被替换。标题、摘要、分类和标签保持不变，替换后仍需点击“保存”才会更新记录。正文变化可能导致部分批注无法定位，已有批注将保留。`,
+          confirmText: '替换正文'
+        });
+        const resolver = useConfirmStore.getState().resolver;
+        operation.cancelConfirmation = () => {
+          if (useConfirmStore.getState().resolver === resolver)
+            useConfirmStore.getState().close(false);
+        };
+        // 既有确认弹窗渲染在工作区之外；限定键盘焦点，避免全屏快捷键抢走确认操作。
+        const findDialog = () =>
+          Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"]')).find(
+            (element) => element.querySelector('h2')?.textContent === '替换 Markdown 正文'
+          );
+        const trapFocus = (event: KeyboardEvent) => {
+          if (event.key !== 'Tab' || useConfirmStore.getState().resolver !== resolver) return;
+          const dialog = findDialog();
+          const buttons = dialog?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)');
+          if (!dialog || !buttons?.length) return;
+          const first = buttons[0];
+          const last = buttons[buttons.length - 1];
+          if (
+            !dialog.contains(document.activeElement) ||
+            (event.shiftKey && document.activeElement === first) ||
+            (!event.shiftKey && document.activeElement === last)
+          ) {
+            event.preventDefault();
+            (event.shiftKey ? last : first).focus();
+          }
+        };
+        document.addEventListener('keydown', trapFocus, true);
+        const focusFrame = window.requestAnimationFrame(() =>
+          findDialog()?.querySelector<HTMLButtonElement>('button')?.focus()
+        );
+        let accepted: boolean;
+        try {
+          accepted = await confirmation;
+        } finally {
+          window.cancelAnimationFrame(focusFrame);
+          document.removeEventListener('keydown', trapFocus, true);
+          operation.cancelConfirmation = undefined;
+        }
+        if (!accepted || !stillCurrent()) return;
+      }
+      if (
+        !stillCurrent() ||
+        model.getValue() !== normalizeLineEndingsForMonacoSnapshot(original, model.getEOL())
+      )
+        return;
+      model.pushStackElement();
+      model.pushEditOperations(
+        [],
+        [{ range: model.getFullModelRange(), text: content }],
+        () => null
+      );
+      model.pushStackElement();
+      setPreviewing(false);
+      setMetadataOpen(false);
+      if (!wideTocLayout) setTocOpen(false);
+      imported = true;
+      toast({ title: '已导入 Markdown，尚未保存', variant: 'success' });
+    } catch (error) {
+      if (stillCurrent())
+        toast({
+          title: error instanceof Error ? error.message : 'Markdown 文件读取失败',
+          variant: 'destructive'
+        });
+    } finally {
+      if (importOperationRef.current === operation) {
+        importOperationRef.current = null;
+        setImporting(false);
+        transferContextRef.current.fileOperations?.onImportingChange(false);
+        window.requestAnimationFrame(() => {
+          if (!importButtonRef.current?.isConnected) return;
+          if (imported) monacoEditor.focus();
+          else importButtonRef.current.focus();
+        });
+      }
+    }
+  };
+
+  const exportMarkdown = () => {
+    if (!value.trim()) return;
+    try {
+      downloadMarkdownFile(value, fileOperations?.documentTitle ?? fullscreenTitle ?? title);
+      toast({ title: '已发起 Markdown 下载' });
+    } catch (error) {
+      toast({
+        title: error instanceof Error ? error.message : 'Markdown 下载失败',
+        variant: 'destructive'
+      });
+    }
+  };
 
   /** 预览内容替换或条件失效时，立即撤销旧节点上的高亮类。 */
   const clearPreviewHighlight = useCallback(() => {
@@ -328,23 +562,24 @@ export function MarkdownEditorPanel({
   }, []);
 
   /** 同一份 deferred Markdown 提交后，才允许其块映射驱动 Monaco 的当前源码。 */
-  const handlePreviewBlocksRendered = useCallback((
-    source: string,
-    headings: MarkdownHeading[],
-    sourceBlocks: MarkdownSourceBlock[]
-  ) => {
-    clearPreviewHighlight();
-    previewSourceRef.current = source;
-    previewBlocksRef.current = sourceBlocks;
-    const entries = createTocEntries(source, headings, sourceBlocks);
-    tocEntriesRef.current = entries;
-    setTocEntries(entries);
-    setTocSource(source);
-    setActiveTocBlockId((current) => entries.some((entry) => entry.blockId === current) ? current : entries[0]?.blockId ?? null);
-    previewBlockCacheRef.current = [];
-    scrollGeometryRef.current = [];
-    setPreviewRenderVersion((current) => current + 1);
-  }, [clearPreviewHighlight]);
+  const handlePreviewBlocksRendered = useCallback(
+    (source: string, headings: MarkdownHeading[], sourceBlocks: MarkdownSourceBlock[]) => {
+      clearPreviewHighlight();
+      previewSourceRef.current = source;
+      previewBlocksRef.current = sourceBlocks;
+      const entries = createTocEntries(source, headings, sourceBlocks);
+      tocEntriesRef.current = entries;
+      setTocEntries(entries);
+      setTocSource(source);
+      setActiveTocBlockId((current) =>
+        entries.some((entry) => entry.blockId === current) ? current : (entries[0]?.blockId ?? null)
+      );
+      previewBlockCacheRef.current = [];
+      scrollGeometryRef.current = [];
+      setPreviewRenderVersion((current) => current + 1);
+    },
+    [clearPreviewHighlight]
+  );
 
   /** 关闭侧板后将焦点返回到触发按钮，避免键盘焦点停留在不可见表单中。 */
   const closeMetadata = useCallback(() => {
@@ -464,56 +699,65 @@ export function MarkdownEditorPanel({
     previewBlockCacheRef.current = nextBlockCache;
   }, [deferredValue, monacoEditor, previewElement, value]);
 
-  const performScrollSync = useCallback((side: ScrollSyncSide) => {
-    if (!scrollSyncActiveRef.current || !scrollSyncActive || !monacoEditor || !previewElement) {
-      return;
-    }
+  const performScrollSync = useCallback(
+    (side: ScrollSyncSide) => {
+      if (!scrollSyncActiveRef.current || !scrollSyncActive || !monacoEditor || !previewElement) {
+        return;
+      }
 
-    const sourceMetrics: ScrollMetrics = {
-      scrollTop: monacoEditor.getScrollTop(),
-      clientHeight: monacoEditor.getLayoutInfo().height,
-      maxScrollTop: Math.max(0, monacoEditor.getScrollHeight() - monacoEditor.getLayoutInfo().height)
-    };
-    const previewMetrics: ScrollMetrics = {
-      scrollTop: previewElement.scrollTop,
-      clientHeight: previewElement.clientHeight,
-      maxScrollTop: Math.max(0, previewElement.scrollHeight - previewElement.clientHeight)
-    };
-    const fromMetrics = side === 'source' ? sourceMetrics : previewMetrics;
-    const toMetrics = side === 'source' ? previewMetrics : sourceMetrics;
-    const targetSide: ScrollSyncSide = side === 'source' ? 'preview' : 'source';
-    let targetScrollTop: number;
+      const sourceMetrics: ScrollMetrics = {
+        scrollTop: monacoEditor.getScrollTop(),
+        clientHeight: monacoEditor.getLayoutInfo().height,
+        maxScrollTop: Math.max(
+          0,
+          monacoEditor.getScrollHeight() - monacoEditor.getLayoutInfo().height
+        )
+      };
+      const previewMetrics: ScrollMetrics = {
+        scrollTop: previewElement.scrollTop,
+        clientHeight: previewElement.clientHeight,
+        maxScrollTop: Math.max(0, previewElement.scrollHeight - previewElement.clientHeight)
+      };
+      const fromMetrics = side === 'source' ? sourceMetrics : previewMetrics;
+      const toMetrics = side === 'source' ? previewMetrics : sourceMetrics;
+      const targetSide: ScrollSyncSide = side === 'source' ? 'preview' : 'source';
+      let targetScrollTop: number;
 
-    if (fromMetrics.scrollTop <= SCROLL_WRITE_TOLERANCE) {
-      targetScrollTop = 0;
-    } else if (fromMetrics.scrollTop >= fromMetrics.maxScrollTop - SCROLL_WRITE_TOLERANCE) {
-      targetScrollTop = toMetrics.maxScrollTop;
-    } else {
-      const anchorPosition = fromMetrics.scrollTop + fromMetrics.clientHeight * SCROLL_ANCHOR_VIEWPORT_RATIO;
-      const mappedPosition = mapBlockPosition(scrollGeometryRef.current, anchorPosition, side);
-      const fallbackPosition = fromMetrics.maxScrollTop > 0
-        ? (fromMetrics.scrollTop / fromMetrics.maxScrollTop) * toMetrics.maxScrollTop
-        : 0;
-      // 比例降级值本身就是目标栏 scrollTop，不能再扣除块锚点使用的视口偏移。
-      targetScrollTop = mappedPosition === null
-        ? clampScrollTop(fallbackPosition, toMetrics.maxScrollTop)
-        : clampScrollTop(
-          mappedPosition - toMetrics.clientHeight * SCROLL_ANCHOR_VIEWPORT_RATIO,
-          toMetrics.maxScrollTop
-        );
-    }
+      if (fromMetrics.scrollTop <= SCROLL_WRITE_TOLERANCE) {
+        targetScrollTop = 0;
+      } else if (fromMetrics.scrollTop >= fromMetrics.maxScrollTop - SCROLL_WRITE_TOLERANCE) {
+        targetScrollTop = toMetrics.maxScrollTop;
+      } else {
+        const anchorPosition =
+          fromMetrics.scrollTop + fromMetrics.clientHeight * SCROLL_ANCHOR_VIEWPORT_RATIO;
+        const mappedPosition = mapBlockPosition(scrollGeometryRef.current, anchorPosition, side);
+        const fallbackPosition =
+          fromMetrics.maxScrollTop > 0
+            ? (fromMetrics.scrollTop / fromMetrics.maxScrollTop) * toMetrics.maxScrollTop
+            : 0;
+        // 比例降级值本身就是目标栏 scrollTop，不能再扣除块锚点使用的视口偏移。
+        targetScrollTop =
+          mappedPosition === null
+            ? clampScrollTop(fallbackPosition, toMetrics.maxScrollTop)
+            : clampScrollTop(
+                mappedPosition - toMetrics.clientHeight * SCROLL_ANCHOR_VIEWPORT_RATIO,
+                toMetrics.maxScrollTop
+              );
+      }
 
-    if (Math.abs(targetScrollTop - toMetrics.scrollTop) <= SCROLL_WRITE_TOLERANCE) {
-      return;
-    }
+      if (Math.abs(targetScrollTop - toMetrics.scrollTop) <= SCROLL_WRITE_TOLERANCE) {
+        return;
+      }
 
-    programmaticScrollTargetsRef.current[targetSide] = targetScrollTop;
-    if (targetSide === 'source') {
-      monacoEditor.setScrollTop(targetScrollTop);
-    } else {
-      previewElement.scrollTop = targetScrollTop;
-    }
-  }, [monacoEditor, previewElement, scrollSyncActive]);
+      programmaticScrollTargetsRef.current[targetSide] = targetScrollTop;
+      if (targetSide === 'source') {
+        monacoEditor.setScrollTop(targetScrollTop);
+      } else {
+        previewElement.scrollTop = targetScrollTop;
+      }
+    },
+    [monacoEditor, previewElement, scrollSyncActive]
+  );
 
   /** 每帧至多根据当前指针位置命中一次 Monaco 行号，并只切换一个预览块的样式。 */
   const queuePreviewHoverHighlight = useCallback(() => {
@@ -535,7 +779,10 @@ export function MarkdownEditorPanel({
         return;
       }
 
-      const target = monacoEditor.getTargetAtClientPoint(pointerPosition.clientX, pointerPosition.clientY);
+      const target = monacoEditor.getTargetAtClientPoint(
+        pointerPosition.clientX,
+        pointerPosition.clientY
+      );
       if (
         !target ||
         (target.type !== MonacoEditorApi.MouseTargetType.CONTENT_TEXT &&
@@ -546,9 +793,10 @@ export function MarkdownEditorPanel({
       }
 
       const lineNumber = target.position?.lineNumber;
-      const sourceBlock = lineNumber === undefined
-        ? null
-        : findSourceBlockAtLine(previewBlockCacheRef.current, lineNumber);
+      const sourceBlock =
+        lineNumber === undefined
+          ? null
+          : findSourceBlockAtLine(previewBlockCacheRef.current, lineNumber);
       if (!sourceBlock || sourceBlock.sourceBlock.kind === 'other') {
         clearPreviewHighlight();
         return;
@@ -581,7 +829,8 @@ export function MarkdownEditorPanel({
         if (element) {
           nextPositions.push({
             entry,
-            previewTop: element.getBoundingClientRect().top - previewBounds.top + previewElement.scrollTop
+            previewTop:
+              element.getBoundingClientRect().top - previewBounds.top + previewElement.scrollTop
           });
         }
       }
@@ -617,7 +866,10 @@ export function MarkdownEditorPanel({
       return;
     }
     const previewPosition = previewElement.scrollTop + 24;
-    const activeEntry = findTocEntryAtPreviewPosition(tocPreviewPositionsRef.current, previewPosition);
+    const activeEntry = findTocEntryAtPreviewPosition(
+      tocPreviewPositionsRef.current,
+      previewPosition
+    );
     setActiveTocBlockId(activeEntry?.blockId ?? tocEntriesRef.current[0]?.blockId ?? null);
   }, [previewElement, value]);
 
@@ -630,99 +882,123 @@ export function MarkdownEditorPanel({
   }, []);
 
   /** 定位目录条目到同一源码快照中的 Monaco 行和预览块；隐藏栏恢复后会补做一次。 */
-  const performTocNavigation = useCallback((entry: MarkdownEditorTocEntry, queueWhenHidden: boolean) => {
-    const model = monacoEditor?.getModel();
-    if (
-      !monacoEditor ||
-      !model ||
-      entry.source !== value ||
-      entry.source !== deferredValue ||
-      entry.source !== previewSourceRef.current ||
-      model.getValue() !== normalizeLineEndingsForMonacoSnapshot(entry.source, model.getEOL())
-    ) {
-      return;
-    }
-
-    const sourceVisible = isPaneVisible(sourcePaneRef.current);
-    const previewVisibleNow = isPaneVisible(previewElement);
-    const previewTarget = tocPreviewElementsRef.current.get(entry.blockId);
-    if (!previewTarget) {
-      return;
-    }
-
-    const previousPendingNavigation = pendingTocNavigationRef.current;
-    const pendingSource = !sourceVisible && (queueWhenHidden || previousPendingNavigation?.pendingSource === true);
-    const pendingPreview = !previewVisibleNow && (queueWhenHidden || previousPendingNavigation?.pendingPreview === true);
-
-    if (sourceVisible && (queueWhenHidden || previousPendingNavigation?.pendingSource)) {
-      tocProgrammaticCursorLineRef.current = entry.startLine;
-      tocProgrammaticScrollUntilRef.current.source = performance.now() + 180;
-      if (!queueWhenHidden) {
-        // 源码栏刚从隐藏的 Tab 恢复时，先刷新 Monaco 尺寸再计算行定位。
-        monacoEditor.layout();
-      }
-      monacoEditor.setPosition({ lineNumber: entry.startLine, column: 1 });
-      monacoEditor.revealLineInCenter(entry.startLine);
-    }
-    if (previewElement && previewVisibleNow && (queueWhenHidden || previousPendingNavigation?.pendingPreview)) {
-      tocProgrammaticScrollUntilRef.current.preview = performance.now() + 180;
-      previewElement.scrollTop += previewTarget.getBoundingClientRect().top - previewElement.getBoundingClientRect().top - 24;
-    }
-    setActiveTocBlockId(entry.blockId);
-
-    if (pendingSource || pendingPreview) {
-      pendingTocNavigationRef.current = { entry, source: entry.source, pendingSource, pendingPreview };
-    } else {
-      pendingTocNavigationRef.current = null;
-    }
-  }, [deferredValue, isPaneVisible, monacoEditor, previewElement, value]);
-
-  /** 目录点击优先废弃自动同步队列，防止显式章节跳转被旧滚动任务立即覆盖。 */
-  const handleTocNavigate = useCallback((entry: MarkdownEditorTocEntry) => {
-    if (tocUpdating) {
-      return;
-    }
-    if (scrollSyncFrameRef.current !== null) {
-      window.cancelAnimationFrame(scrollSyncFrameRef.current);
-      scrollSyncFrameRef.current = null;
-    }
-    if (geometryFrameRef.current !== null) {
-      window.cancelAnimationFrame(geometryFrameRef.current);
-      geometryFrameRef.current = null;
-    }
-    queuedScrollSideRef.current = null;
-    programmaticScrollTargetsRef.current = { source: null, preview: null };
-    pendingTocNavigationRef.current = null;
-    performTocNavigation(entry, true);
-    if (tocModal) {
-      closeToc();
-    }
-  }, [closeToc, performTocNavigation, tocModal, tocUpdating]);
-
-  /** 连续滚动事件只在动画帧末尾同步一次，避免滚轮滚动时重复读写布局。 */
-  const queueScrollSync = useCallback((side: ScrollSyncSide) => {
-    if (!scrollSyncActive) {
-      return;
-    }
-
-    queuedScrollSideRef.current = side;
-    if (scrollSyncFrameRef.current !== null) {
-      return;
-    }
-
-    scrollSyncFrameRef.current = window.requestAnimationFrame(() => {
-      scrollSyncFrameRef.current = null;
-      if (!scrollSyncActiveRef.current) {
-        queuedScrollSideRef.current = null;
+  const performTocNavigation = useCallback(
+    (entry: MarkdownEditorTocEntry, queueWhenHidden: boolean) => {
+      const model = monacoEditor?.getModel();
+      if (
+        !monacoEditor ||
+        !model ||
+        entry.source !== value ||
+        entry.source !== deferredValue ||
+        entry.source !== previewSourceRef.current ||
+        model.getValue() !== normalizeLineEndingsForMonacoSnapshot(entry.source, model.getEOL())
+      ) {
         return;
       }
-      const queuedSide = queuedScrollSideRef.current;
-      queuedScrollSideRef.current = null;
-      if (queuedSide) {
-        performScrollSync(queuedSide);
+
+      const sourceVisible = isPaneVisible(sourcePaneRef.current);
+      const previewVisibleNow = isPaneVisible(previewElement);
+      const previewTarget = tocPreviewElementsRef.current.get(entry.blockId);
+      if (!previewTarget) {
+        return;
       }
-    });
-  }, [performScrollSync, scrollSyncActive]);
+
+      const previousPendingNavigation = pendingTocNavigationRef.current;
+      const pendingSource =
+        !sourceVisible && (queueWhenHidden || previousPendingNavigation?.pendingSource === true);
+      const pendingPreview =
+        !previewVisibleNow &&
+        (queueWhenHidden || previousPendingNavigation?.pendingPreview === true);
+
+      if (sourceVisible && (queueWhenHidden || previousPendingNavigation?.pendingSource)) {
+        tocProgrammaticCursorLineRef.current = entry.startLine;
+        tocProgrammaticScrollUntilRef.current.source = performance.now() + 180;
+        if (!queueWhenHidden) {
+          // 源码栏刚从隐藏的 Tab 恢复时，先刷新 Monaco 尺寸再计算行定位。
+          monacoEditor.layout();
+        }
+        monacoEditor.setPosition({ lineNumber: entry.startLine, column: 1 });
+        monacoEditor.revealLineInCenter(entry.startLine);
+      }
+      if (
+        previewElement &&
+        previewVisibleNow &&
+        (queueWhenHidden || previousPendingNavigation?.pendingPreview)
+      ) {
+        tocProgrammaticScrollUntilRef.current.preview = performance.now() + 180;
+        previewElement.scrollTop +=
+          previewTarget.getBoundingClientRect().top -
+          previewElement.getBoundingClientRect().top -
+          24;
+      }
+      setActiveTocBlockId(entry.blockId);
+
+      if (pendingSource || pendingPreview) {
+        pendingTocNavigationRef.current = {
+          entry,
+          source: entry.source,
+          pendingSource,
+          pendingPreview
+        };
+      } else {
+        pendingTocNavigationRef.current = null;
+      }
+    },
+    [deferredValue, isPaneVisible, monacoEditor, previewElement, value]
+  );
+
+  /** 目录点击优先废弃自动同步队列，防止显式章节跳转被旧滚动任务立即覆盖。 */
+  const handleTocNavigate = useCallback(
+    (entry: MarkdownEditorTocEntry) => {
+      if (tocUpdating) {
+        return;
+      }
+      if (scrollSyncFrameRef.current !== null) {
+        window.cancelAnimationFrame(scrollSyncFrameRef.current);
+        scrollSyncFrameRef.current = null;
+      }
+      if (geometryFrameRef.current !== null) {
+        window.cancelAnimationFrame(geometryFrameRef.current);
+        geometryFrameRef.current = null;
+      }
+      queuedScrollSideRef.current = null;
+      programmaticScrollTargetsRef.current = { source: null, preview: null };
+      pendingTocNavigationRef.current = null;
+      performTocNavigation(entry, true);
+      if (tocModal) {
+        closeToc();
+      }
+    },
+    [closeToc, performTocNavigation, tocModal, tocUpdating]
+  );
+
+  /** 连续滚动事件只在动画帧末尾同步一次，避免滚轮滚动时重复读写布局。 */
+  const queueScrollSync = useCallback(
+    (side: ScrollSyncSide) => {
+      if (!scrollSyncActive) {
+        return;
+      }
+
+      queuedScrollSideRef.current = side;
+      if (scrollSyncFrameRef.current !== null) {
+        return;
+      }
+
+      scrollSyncFrameRef.current = window.requestAnimationFrame(() => {
+        scrollSyncFrameRef.current = null;
+        if (!scrollSyncActiveRef.current) {
+          queuedScrollSideRef.current = null;
+          return;
+        }
+        const queuedSide = queuedScrollSideRef.current;
+        queuedScrollSideRef.current = null;
+        if (queuedSide) {
+          performScrollSync(queuedSide);
+        }
+      });
+    },
+    [performScrollSync, scrollSyncActive]
+  );
 
   const requestGeometryRebuild = useCallback(() => {
     if (geometryFrameRef.current !== null) {
@@ -736,10 +1012,12 @@ export function MarkdownEditorPanel({
         return;
       }
       rebuildScrollGeometry();
-      const tocNavigationInProgress = performance.now() < Math.max(
-        tocProgrammaticScrollUntilRef.current.source,
-        tocProgrammaticScrollUntilRef.current.preview
-      );
+      const tocNavigationInProgress =
+        performance.now() <
+        Math.max(
+          tocProgrammaticScrollUntilRef.current.source,
+          tocProgrammaticScrollUntilRef.current.preview
+        );
       if (!tocNavigationInProgress) {
         queueScrollSync(activeScrollSideRef.current);
       }
@@ -747,22 +1025,25 @@ export function MarkdownEditorPanel({
     });
   }, [queuePreviewHoverHighlight, queueScrollSync, rebuildScrollGeometry]);
 
-  useEffect(() => () => {
-    if (scrollSyncFrameRef.current !== null) {
-      window.cancelAnimationFrame(scrollSyncFrameRef.current);
-    }
-    if (geometryFrameRef.current !== null) {
-      window.cancelAnimationFrame(geometryFrameRef.current);
-    }
-    if (previewHighlightFrameRef.current !== null) {
-      window.cancelAnimationFrame(previewHighlightFrameRef.current);
-    }
-    if (tocGeometryFrameRef.current !== null) {
-      window.cancelAnimationFrame(tocGeometryFrameRef.current);
-      tocGeometryFrameRef.current = null;
-    }
-    clearPreviewHighlight();
-  }, [clearPreviewHighlight]);
+  useEffect(
+    () => () => {
+      if (scrollSyncFrameRef.current !== null) {
+        window.cancelAnimationFrame(scrollSyncFrameRef.current);
+      }
+      if (geometryFrameRef.current !== null) {
+        window.cancelAnimationFrame(geometryFrameRef.current);
+      }
+      if (previewHighlightFrameRef.current !== null) {
+        window.cancelAnimationFrame(previewHighlightFrameRef.current);
+      }
+      if (tocGeometryFrameRef.current !== null) {
+        window.cancelAnimationFrame(tocGeometryFrameRef.current);
+        tocGeometryFrameRef.current = null;
+      }
+      clearPreviewHighlight();
+    },
+    [clearPreviewHighlight]
+  );
 
   /** 同步条件或预览版本变化时，废弃旧 rAF 与其捕获的几何缓存。 */
   useEffect(() => {
@@ -806,7 +1087,15 @@ export function MarkdownEditorPanel({
       contentSizeSubscription.dispose();
       window.removeEventListener('resize', requestGeometryRebuild);
     };
-  }, [desktopSplit, fullscreen, monacoEditor, previewElement, previewRenderVersion, requestGeometryRebuild, scrollSyncActive]);
+  }, [
+    desktopSplit,
+    fullscreen,
+    monacoEditor,
+    previewElement,
+    previewRenderVersion,
+    requestGeometryRebuild,
+    scrollSyncActive
+  ]);
 
   useEffect(() => {
     if (!fullscreen || !previewElement || previewSourceRef.current !== tocSource) {
@@ -857,13 +1146,17 @@ export function MarkdownEditorPanel({
     };
     const sourceSubscription = monacoEditor.onDidScrollChange((event) => {
       if (event.scrollTopChanged) {
-        const isProgrammaticTocScroll = performance.now() < tocProgrammaticScrollUntilRef.current.source;
-        const isProgrammaticSyncScroll = !isProgrammaticTocScroll && scrollSyncActive
-          ? handleIncomingScroll('source', monacoEditor.getScrollTop())
-          : false;
+        const isProgrammaticTocScroll =
+          performance.now() < tocProgrammaticScrollUntilRef.current.source;
+        const isProgrammaticSyncScroll =
+          !isProgrammaticTocScroll && scrollSyncActive
+            ? handleIncomingScroll('source', monacoEditor.getScrollTop())
+            : false;
         if (!isProgrammaticTocScroll && !isProgrammaticSyncScroll) {
           pendingTocNavigationRef.current = null;
-          const sourceLine = monacoEditor.getVisibleRanges()[0]?.startLineNumber ?? monacoEditor.getPosition()?.lineNumber;
+          const sourceLine =
+            monacoEditor.getVisibleRanges()[0]?.startLineNumber ??
+            monacoEditor.getPosition()?.lineNumber;
           if (typeof sourceLine === 'number') {
             updateActiveTocFromSourceLine(sourceLine);
           }
@@ -873,10 +1166,12 @@ export function MarkdownEditorPanel({
       }
     });
     const handlePreviewScroll = () => {
-      const isProgrammaticTocScroll = performance.now() < tocProgrammaticScrollUntilRef.current.preview;
-      const isProgrammaticSyncScroll = !isProgrammaticTocScroll && scrollSyncActive
-        ? handleIncomingScroll('preview', previewElement.scrollTop)
-        : false;
+      const isProgrammaticTocScroll =
+        performance.now() < tocProgrammaticScrollUntilRef.current.preview;
+      const isProgrammaticSyncScroll =
+        !isProgrammaticTocScroll && scrollSyncActive
+          ? handleIncomingScroll('preview', previewElement.scrollTop)
+          : false;
       if (!isProgrammaticTocScroll && !isProgrammaticSyncScroll) {
         pendingTocNavigationRef.current = null;
         updateActiveTocFromPreview();
@@ -927,7 +1222,13 @@ export function MarkdownEditorPanel({
     if (previewMatchesSource && !pendingTocNavigationRef.current) {
       updateActiveTocFromPreview();
     }
-  }, [previewMatchesSource, previewRenderVersion, rebuildTocPreviewElements, tocEntries, updateActiveTocFromPreview]);
+  }, [
+    previewMatchesSource,
+    previewRenderVersion,
+    rebuildTocPreviewElements,
+    tocEntries,
+    updateActiveTocFromPreview
+  ]);
 
   useEffect(() => {
     const pendingNavigation = pendingTocNavigationRef.current;
@@ -935,8 +1236,8 @@ export function MarkdownEditorPanel({
       !pendingNavigation ||
       pendingNavigation.source !== value ||
       pendingNavigation.source !== deferredValue ||
-      (!pendingNavigation.pendingSource || !isPaneVisible(sourcePaneRef.current)) &&
-      (!pendingNavigation.pendingPreview || !isPaneVisible(previewElement))
+      ((!pendingNavigation.pendingSource || !isPaneVisible(sourcePaneRef.current)) &&
+        (!pendingNavigation.pendingPreview || !isPaneVisible(previewElement)))
     ) {
       return;
     }
@@ -1051,11 +1352,16 @@ export function MarkdownEditorPanel({
     }
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || document.querySelector('.md-citation-popover')) {
+      if (
+        event.defaultPrevented ||
+        useConfirmStore.getState().open ||
+        document.querySelector('.md-citation-popover')
+      ) {
         return;
       }
 
-      const targetDialog = event.target instanceof Element ? event.target.closest('[role="dialog"]') : null;
+      const targetDialog =
+        event.target instanceof Element ? event.target.closest('[role="dialog"]') : null;
       const activeModal = tocModal ? tocRef.current : metadataOpen ? metadataRef.current : null;
       if (event.key === 'Tab' && activeModal && (!targetDialog || targetDialog === activeModal)) {
         const focusableElements = Array.from(
@@ -1172,7 +1478,9 @@ export function MarkdownEditorPanel({
   return (
     <div className={`markdown-editor-workspace${fullscreen ? ' is-fullscreen' : ''}`}>
       <div className="markdown-editor-fullscreen-toolbar" aria-hidden={!fullscreen}>
-        <div className="markdown-editor-toolbar-title" title={workspaceTitle}>{workspaceTitle}</div>
+        <div className="markdown-editor-toolbar-title" title={workspaceTitle}>
+          {workspaceTitle}
+        </div>
         <div className="markdown-editor-toolbar-actions">
           <Button
             ref={tocButtonRef}
@@ -1232,7 +1540,14 @@ export function MarkdownEditorPanel({
             </Button>
           ) : null}
           {onSave ? (
-            <Button type="button" size="sm" disabled={saving} onClick={onSave}>
+            <Button
+              type="button"
+              size="sm"
+              disabled={saving || importing}
+              onClick={() => {
+                if (!importOperationRef.current) onSave();
+              }}
+            >
               {saving ? '保存中...' : '保存'}
             </Button>
           ) : null}
@@ -1283,7 +1598,9 @@ export function MarkdownEditorPanel({
                 </button>
               </div>
             ) : null}
-            <fieldset disabled={saving} className="form-grid min-w-0">{metadata}</fieldset>
+            <fieldset disabled={saving} className="form-grid min-w-0">
+              {metadata}
+            </fieldset>
           </aside>
         ) : null}
 
@@ -1306,10 +1623,58 @@ export function MarkdownEditorPanel({
         ) : null}
 
         <div ref={editorSurfaceRef} className="editor-surface">
-          <div className="editor-head">
+          <div className={`editor-head${fileOperations ? ' has-file-operations' : ''}`}>
             <span>{title}</span>
             <div className="editor-head-actions">
               <Badge variant="outline">Markdown</Badge>
+              {fileOperations ? (
+                <>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept={MARKDOWN_FILE_ACCEPT}
+                    className="hidden"
+                    aria-label="选择 Markdown 文件"
+                    tabIndex={-1}
+                    onChange={(event) => {
+                      const file = event.currentTarget.files?.[0];
+                      event.currentTarget.value = '';
+                      if (file && pickerEpochRef.current === transferEpochRef.current)
+                        void importMarkdown(file);
+                      pickerEpochRef.current = null;
+                    }}
+                  />
+                  <Button
+                    ref={importButtonRef}
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-8 w-8 shrink-0 p-0"
+                    title={importing ? '正在导入 Markdown' : '导入 Markdown'}
+                    aria-label="导入 Markdown"
+                    aria-busy={importing}
+                    disabled={saving || importing || fileOperations.disabled || !monacoEditor}
+                    onClick={() => {
+                      pickerEpochRef.current = transferEpochRef.current;
+                      fileInputRef.current?.click();
+                    }}
+                  >
+                    <Upload className="h-4 w-4" />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-8 w-8 shrink-0 p-0"
+                    title="导出 Markdown（当前正文，包含未保存修改）"
+                    aria-label="导出 Markdown"
+                    disabled={!value.trim() || importing}
+                    onClick={exportMarkdown}
+                  >
+                    <Download className="h-4 w-4" />
+                  </Button>
+                </>
+              ) : null}
               {!fullscreen ? (
                 <Button
                   type="button"
@@ -1326,7 +1691,11 @@ export function MarkdownEditorPanel({
           </div>
 
           {fullscreen ? (
-            <div className="markdown-editor-mobile-tabs" role="tablist" aria-label="Markdown 工作区视图">
+            <div
+              className="markdown-editor-mobile-tabs"
+              role="tablist"
+              aria-label="Markdown 工作区视图"
+            >
               <button
                 type="button"
                 role="tab"
@@ -1360,7 +1729,12 @@ export function MarkdownEditorPanel({
               onPointerMove={handleSourcePointerMove}
               onPointerLeave={handleSourcePointerLeave}
             >
-              <PromptMonacoEditor value={value} onChange={onChange} onEditorChange={setMonacoEditor} readOnly={saving} />
+              <PromptMonacoEditor
+                value={value}
+                onChange={onChange}
+                onEditorChange={setMonacoEditor}
+                readOnly={saving || importing}
+              />
             </div>
 
             {fullscreen ? (

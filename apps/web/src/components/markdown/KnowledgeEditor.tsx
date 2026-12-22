@@ -44,6 +44,13 @@ export function KnowledgeEditor({ resource, id }: { resource: DraftResource; id?
   const [fullscreen, setFullscreen] = useState(navigationState?.fullscreen === true);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
+  const [importing, setImporting] = useState(false);
+  const importingRef = useRef(false);
+  const authStatus = useAuthStore((state) => state.status);
+  const handleImportingChange = (next: boolean) => {
+    importingRef.current = next;
+    setImporting(next);
+  };
   const activeRef = useRef(true);
   // 已创建记录的响应可能先于重新登录返回，后续保存仍须更新同一记录。
   const savedIdRef = useRef(id);
@@ -124,7 +131,13 @@ export function KnowledgeEditor({ resource, id }: { resource: DraftResource; id?
 
   /** 保留失败输入，不重放请求；再次登录后由用户明确点击保存。 */
   const handleSubmit = async (keepFullscreen = false) => {
-    if (savingRef.current || draft.recovery || useAuthStore.getState().status !== 'admin') return;
+    if (
+      savingRef.current ||
+      importingRef.current ||
+      draft.recovery ||
+      useAuthStore.getState().status !== 'admin'
+    )
+      return;
     const submitted = draft.getInput();
     if (!submitted.form.title.trim()) {
       toast({ title: '请输入标题', variant: 'destructive' });
@@ -247,7 +260,7 @@ export function KnowledgeEditor({ resource, id }: { resource: DraftResource; id?
               全屏
             </Button>
             <Button
-              disabled={saving || Boolean(draft.recovery)}
+              disabled={saving || importing || Boolean(draft.recovery)}
               onClick={() => void handleSubmit()}
             >
               <Check className="h-4 w-4" />
@@ -288,6 +301,12 @@ export function KnowledgeEditor({ resource, id }: { resource: DraftResource; id?
         fullscreenTitle={form.title || `未命名${label}`}
         onSave={() => void handleSubmit(true)}
         saving={saving || Boolean(draft.recovery)}
+        fileOperations={{
+          resourceKey: `${resource}:${id ?? 'new'}`,
+          documentTitle: form.title,
+          disabled: Boolean(draft.recovery) || authStatus !== 'admin',
+          onImportingChange: handleImportingChange
+        }}
         metadata={
           <>
             <label className="form-field">
