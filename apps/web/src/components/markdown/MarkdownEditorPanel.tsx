@@ -32,6 +32,7 @@ import { useToast } from '@/hooks/use-toast';
 import { useConfirmStore } from '@/stores/confirm';
 import { MARKDOWN_FILE_ACCEPT } from '@/types/markdown-transfer';
 import { downloadMarkdownFile, readMarkdownFile } from '@/utils/markdown-transfer';
+import { bindMarkdownFileDrop } from '@/utils/markdown-file-drop';
 import { useMarkdown, type MarkdownHeading, type MarkdownSourceBlock } from '@/hooks/use-markdown';
 import type {
   MarkdownEditorPendingTocNavigation,
@@ -312,7 +313,9 @@ export function MarkdownEditorPanel({
 }: MarkdownEditorPanelProps) {
   const { confirm } = useConfirm();
   const { toast } = useToast();
+  const confirmationOpen = useConfirmStore((state) => state.open);
   const [importing, setImporting] = useState(false);
+  const [fileHovering, setFileHovering] = useState(false);
   const fileOperationsEnabled = Boolean(fileOperations);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const importButtonRef = useRef<HTMLButtonElement>(null);
@@ -422,7 +425,7 @@ export function MarkdownEditorPanel({
   }, [fileOperationsEnabled]);
 
   /** 使用 Monaco 模型编辑事务替换全文，将整次导入隔离为一个撤销步骤。 */
-  const importMarkdown = async (file: File) => {
+  const importMarkdown = async (file: File, source: 'picker' | 'drop' = 'picker') => {
     if (
       !fileOperations ||
       saving ||
@@ -432,7 +435,8 @@ export function MarkdownEditorPanel({
     )
       return;
     const operation: { cancelConfirmation?: () => void } = {};
-    const original = value;
+    const original = transferContextRef.current.value;
+    const originalViewState = source === 'drop' ? monacoEditor.saveViewState() : null;
     const resourceKey = fileOperations.resourceKey;
     const model = monacoEditor.getModel();
     if (!model) return;
@@ -451,6 +455,10 @@ export function MarkdownEditorPanel({
         !model.isDisposed()
       );
     };
+    const stillSameResource = () =>
+      transferContextRef.current.fileOperations?.resourceKey === resourceKey &&
+      monacoEditor.getModel() === model &&
+      !model.isDisposed();
     let imported = false;
     try {
       const content = await readMarkdownFile(file);
@@ -535,12 +543,66 @@ export function MarkdownEditorPanel({
         transferContextRef.current.fileOperations?.onImportingChange(false);
         window.requestAnimationFrame(() => {
           if (!importButtonRef.current?.isConnected) return;
-          if (imported) monacoEditor.focus();
-          else importButtonRef.current.focus();
+          if (imported || source === 'drop') {
+            if (!imported && originalViewState && stillSameResource())
+              monacoEditor.restoreViewState(originalViewState);
+            if (stillSameResource()) monacoEditor.focus();
+          } else importButtonRef.current.focus();
         });
       }
     }
   };
+
+  // 监听器保持稳定，事件资格和导入函数使用当前渲染，拖拽不经过文件选择器令牌。
+  const fileDropContextRef = useRef({
+    monacoEditor,
+    importMarkdown,
+    sourceVisible: !previewing || (fullscreen && desktopSplit)
+  });
+  fileDropContextRef.current = {
+    monacoEditor,
+    importMarkdown,
+    sourceVisible: !previewing || (fullscreen && desktopSplit)
+  };
+
+  useLayoutEffect(() => {
+    const pane = sourcePaneRef.current;
+    if (!fileOperationsEnabled || !pane) return;
+    return bindMarkdownFileDrop(pane, window, {
+      isVisible: () => fileDropContextRef.current.sourceVisible,
+      canImport: () => {
+        const current = transferContextRef.current;
+        const editor = fileDropContextRef.current.monacoEditor;
+        return Boolean(
+          current.fileOperations &&
+          !current.fileOperations.disabled &&
+          !current.saving &&
+          !importOperationRef.current &&
+          !useConfirmStore.getState().resolver &&
+          editor?.getModel() &&
+          !editor.getOption(MonacoEditorApi.EditorOption.readOnly)
+        );
+      },
+      onHoverChange: setFileHovering,
+      onFile: (file) => void fileDropContextRef.current.importMarkdown(file, 'drop'),
+      onReject: (message, busy) => {
+        toast({ title: message, variant: 'destructive' });
+        if (!busy) fileDropContextRef.current.monacoEditor?.focus();
+      }
+    });
+  }, [
+    fileOperationsEnabled,
+    fileOperations?.resourceKey,
+    fileOperations?.disabled,
+    saving,
+    importing,
+    monacoEditor,
+    previewing,
+    fullscreen,
+    desktopSplit,
+    confirmationOpen,
+    toast
+  ]);
 
   const exportMarkdown = () => {
     if (!value.trim()) return;
@@ -1624,7 +1686,12 @@ export function MarkdownEditorPanel({
 
         <div ref={editorSurfaceRef} className="editor-surface">
           <div className={`editor-head${fileOperations ? ' has-file-operations' : ''}`}>
-            <span>{title}</span>
+            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+              <span>{title}</span>
+              {fileOperations ? (
+                <span className="text-xs font-normal text-muted-foreground">支持拖入 .md 文件</span>
+              ) : null}
+            </div>
             <div className="editor-head-actions">
               <Badge variant="outline">Markdown</Badge>
               {fileOperations ? (
@@ -1729,6 +1796,13 @@ export function MarkdownEditorPanel({
               onPointerMove={handleSourcePointerMove}
               onPointerLeave={handleSourcePointerLeave}
             >
+              {fileHovering ? (
+                <div className="markdown-editor-file-drop-overlay" role="status">
+                  <strong>松开以导入 Markdown</strong>
+                  <span>将替换当前正文，保存后生效</span>
+                  <span className="text-xs">单个 .md 文件，不超过 512 KB</span>
+                </div>
+              ) : null}
               <PromptMonacoEditor
                 value={value}
                 onChange={onChange}

@@ -427,6 +427,14 @@
     display: none;
   }
 
+  .markdown-editor-source-pane {
+    @apply relative;
+  }
+
+  .markdown-editor-file-drop-overlay {
+    @apply pointer-events-none absolute inset-0 z-30 flex flex-col items-center justify-center gap-2 rounded-md border-2 border-primary bg-background/90 p-4 text-center text-sm text-foreground;
+  }
+
   .markdown-editor-preview-pane > * {
     @apply min-h-0 flex-1;
   }
